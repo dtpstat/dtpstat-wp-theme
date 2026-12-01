@@ -86,20 +86,24 @@ function dtpstat_post_categories( $post_id = null ) {
  * В макете полоса была нарисована на 78%, а подпись говорила 15 546 из
  * 50 000 (31%) — противоречие макета; по решению Ильи цифра и шкала
  * считаются из одной переменной, так что полоса всегда = raised/goal.
- * Приоритет значения: админка (Настройки → Данные сбора, option
- * dtp_fund_settings) → .env сервера (DTP_FUND_RAISED/GOAL/DAYS →
- * dtpstat-config.php) → встроенные значения ниже.
+ * Источник цифр — переключатель в админке (dtp_fund_settings['mode']):
+ *   manual — значения из админки → .env сервера (DTP_FUND_RAISED/GOAL/DAYS
+ *   → dtpstat-config.php) → встроенные значения ниже;
+ *   api    — цифры раз в минуту тянутся с внешнего API (dtp_fund_api_data()),
+ *   при недоступности API показываются последние удачные данные, а до первого
+ *   удачного запроса — ручные значения.
  */
 function dtp_fund() {
 	static $fund = null;
 	if ( null === $fund ) {
-		$o = get_option( 'dtp_fund_settings' );
-		$o = is_array( $o ) ? $o : [];
-		$fund = apply_filters( 'dtp_fund', [
+		$o      = get_option( 'dtp_fund_settings' );
+		$o      = is_array( $o ) ? $o : [];
+		$manual = [
 			'raised' => dtp_fund_value( $o['raised'] ?? '', 'DTP_FUND_RAISED', 15546 ),
 			'goal'   => dtp_fund_value( $o['goal'] ?? '', 'DTP_FUND_GOAL', 50000 ),
 			'days'   => dtp_fund_value( $o['days'] ?? '', 'DTP_FUND_DAYS', 6 ),
-		] );
+		];
+		$fund = apply_filters( 'dtp_fund', dtp_fund_api_merge( $manual, dtp_fund_api_data( $o ) ) );
 	}
 	return $fund;
 }
@@ -115,6 +119,63 @@ function dtp_fund_value( $admin, $env_key, $default ) {
 		}
 	}
 	return $default;
+}
+
+/**
+ * Цифры сбора с внешнего API. Включено, когда в админке mode=api и задан
+ * api_url; ответ кэшируется в транзиенте на 60 секунд, так что каждый
+ * запрос страницы дёргает API не чаще раза в минуту.
+ *
+ * Ожидаемый ответ — JSON вида {"raised":15546,"goal":50000,"days":6}
+ * (числа или числовые строки; отсутствующие поля берутся из ручных значений).
+ * При ошибке/невалидном ответе используются последние удачные цифры
+ * (option dtp_fund_api_last), при неудаче минуту не повторяем запрос.
+ *
+ * @return array{raised?:int,goal?:int,days?:int}|null актуальные поля или null.
+ */
+function dtp_fund_api_data( array $settings ) {
+	if ( 'api' !== ( $settings['mode'] ?? '' ) || '' === trim( (string) ( $settings['api_url'] ?? '' ) ) ) {
+		return null;
+	}
+	$cache = get_transient( 'dtp_fund_api' );
+	if ( false !== $cache ) {
+		return is_array( $cache ) && $cache ? $cache : null; // [] — недавняя неудача
+	}
+	$fund = dtp_fund_api_fetch( trim( (string) $settings['api_url'] ) );
+	set_transient( 'dtp_fund_api', $fund ?? [], 60 );
+	if ( null === $fund ) {
+		$last = get_option( 'dtp_fund_api_last' );
+		return is_array( $last ) ? dtp_fund_api_pick( $last['data'] ?? [] ) : null;
+	}
+	update_option( 'dtp_fund_api_last', [ 'data' => $fund, 'at' => time() ], false );
+	return $fund;
+}
+
+/** Запрос к API сбора: HTTP 200 + валидный JSON → поля, иначе null. */
+function dtp_fund_api_fetch( $url ) {
+	$res = wp_remote_get( $url, [ 'timeout' => 5 ] );
+	if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
+		return null;
+	}
+	$body = json_decode( (string) wp_remote_retrieve_body( $res ), true );
+	return dtp_fund_api_pick( is_array( $body ) ? $body : [] );
+}
+
+/** Из ответа API — только целые ≥ 0 по ключам raised/goal/days; пусто → null. */
+function dtp_fund_api_pick( array $data ) {
+	$fund = [];
+	foreach ( [ 'raised', 'goal', 'days' ] as $key ) {
+		$v = $data[ $key ] ?? null;
+		if ( is_numeric( $v ) && (float) $v >= 0 ) {
+			$fund[ $key ] = (int) $v;
+		}
+	}
+	return $fund ?: null;
+}
+
+/** Наложение данных API на ручные значения: заданные поля заменяют, остальные остаются. */
+function dtp_fund_api_merge( array $manual, ?array $api ) {
+	return $api ? array_merge( $manual, $api ) : $manual;
 }
 
 /** 15546 → «15 546» (в макете пробельные группы тысяч). */
@@ -169,9 +230,10 @@ add_shortcode( 'dtp_fund_bar', function () {
 } );
 
 /**
- * Админка «Настройки → Данные сбора»: собрано/цель/дней до конца.
- * Стандартный Settings API; пустое поле = значение из .env или встроенное
- * (подсказка справа показывает, что именно подставится сейчас).
+ * Админка «Настройки → Данные сбора»: собрано/цель/дней до конца,
+ * переключатель ручного режима и API. Стандартный Settings API;
+ * пустое поле = значение из .env или встроенное (подсказка справа
+ * показывает, что именно подставится сейчас).
  */
 add_action( 'admin_menu', function () {
 	add_options_page(
@@ -214,6 +276,28 @@ add_action( 'admin_init', function () {
 			'dtp_fund_main'
 		);
 	}
+	add_settings_field( 'mode', 'Источник данных', function () {
+		$o    = get_option( 'dtp_fund_settings' );
+		$mode = is_array( $o ) ? ( $o['mode'] ?? 'manual' ) : 'manual';
+		?>
+		<label><input type="radio" name="dtp_fund_settings[mode]" value="manual" <?php checked( $mode, 'manual' ); ?> />
+			Ручное — цифры из полей выше</label><br />
+		<label><input type="radio" name="dtp_fund_settings[mode]" value="api" <?php checked( $mode, 'api' ); ?> />
+			API — цифры с внешнего адреса, обновление раз в минуту</label>
+		<?php
+	}, 'dtp-fund', 'dtp_fund_main' );
+	add_settings_field( 'api_url', 'Адрес API', function () {
+		$o = get_option( 'dtp_fund_settings' );
+		$u = is_array( $o ) ? ( $o['api_url'] ?? '' ) : '';
+		?>
+		<input type="url" class="regular-text code" name="dtp_fund_settings[api_url]"
+			value="<?php echo esc_attr( $u ); ?>" placeholder="https://example.org/fund.json" />
+		<p class="description">Ответ — JSON вида
+			<code>{"raised":15546,"goal":50000,"days":6}</code>; отсутствующие поля
+			берутся из ручных значений. Опрашивается не чаще раза в минуту
+			(кэш 60 с), при недоступности показываются последние удачные цифры.</p>
+		<?php
+	}, 'dtp-fund', 'dtp_fund_main' );
 } );
 
 /** В опцию идут только целые ≥ 0; пустое поле сохраняется пустым (значит «не задано»). */
@@ -223,20 +307,55 @@ function dtp_fund_sanitize( $in ) {
 		$v        = is_array( $in ) && isset( $in[ $key ] ) ? $in[ $key ] : '';
 		$out[ $key ] = is_numeric( $v ) && (float) $v >= 0 ? (int) $v : '';
 	}
+	$mode           = is_array( $in ) ? ( $in['mode'] ?? '' ) : '';
+	$out['mode']    = 'api' === $mode ? 'api' : 'manual';
+	$api_url        = is_array( $in ) ? trim( (string) ( $in['api_url'] ?? '' ) ) : '';
+	$out['api_url'] = '' === $api_url ? '' : esc_url_raw( $api_url, [ 'http', 'https' ] );
 	return $out;
 }
+
+/** Смена режима или адреса — сбрасываем кэш, чтобы цифры подтянулись сразу. */
+add_action( 'update_option_dtp_fund_settings', function ( $old, $new ) {
+	if ( ( $old['mode'] ?? '' ) !== ( $new['mode'] ?? '' )
+		|| trim( (string) ( $old['api_url'] ?? '' ) ) !== trim( (string) ( $new['api_url'] ?? '' ) ) ) {
+		delete_transient( 'dtp_fund_api' );
+	}
+}, 10, 2 );
 
 function dtp_fund_settings_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	$f = dtp_fund();
+	if ( isset( $_GET['dtp_fund_refresh'] ) && check_admin_referer( 'dtp_fund_refresh' ) ) {
+		delete_transient( 'dtp_fund_api' );
+		wp_safe_redirect( remove_query_arg( [ 'dtp_fund_refresh', '_wpnonce' ] ) );
+		exit;
+	}
+	$f    = dtp_fund();
+	$o    = get_option( 'dtp_fund_settings' );
+	$mode = is_array( $o ) ? ( $o['mode'] ?? 'manual' ) : 'manual';
+	$last = get_option( 'dtp_fund_api_last' );
 	?>
 	<div class="wrap">
 		<h1>Данные сбора «Поддержать проект»</h1>
 		<p>Эти цифры показываются в футере, шапке и на странице «Поддержать проект»;
 			ширина полосы считается из них: <?php echo esc_html( dtp_num( $f['raised'] ) ); ?> из
 			<?php echo esc_html( dtp_num( $f['goal'] ) ); ?> ₽ = <?php echo esc_html( round( $f['goal'] > 0 ? 100 * $f['raised'] / $f['goal'] : 0, 2 ) ); ?>%.</p>
+		<?php if ( 'api' === $mode ) : ?>
+			<p>
+				<?php if ( is_array( $last ) && isset( $last['data'], $last['at'] ) ) : ?>
+					API, последние удачные данные от
+					<?php echo esc_html( wp_date( 'd.m.Y H:i', (int) $last['at'] ) ); ?>:
+					<?php echo esc_html( dtp_num( $last['data']['raised'] ?? $f['raised'] ) ); ?> из
+					<?php echo esc_html( dtp_num( $last['data']['goal'] ?? $f['goal'] ) ); ?> ₽,
+					<?php echo (int) ( $last['data']['days'] ?? $f['days'] ); ?>
+					<?php echo esc_html( dtp_plural( (int) ( $last['data']['days'] ?? $f['days'] ), 'день', 'дня', 'дней' ) ); ?>.
+				<?php else : ?>
+					API ещё не ответил удачно — показываются ручные значения.
+				<?php endif; ?>
+				<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'dtp_fund_refresh', '1' ), 'dtp_fund_refresh' ) ); ?>">Обновить сейчас</a>
+			</p>
+		<?php endif; ?>
 		<form method="post" action="options.php">
 			<?php
 			settings_fields( 'dtp_fund_settings' );
@@ -244,6 +363,18 @@ function dtp_fund_settings_page() {
 			submit_button( 'Сохранить' );
 			?>
 		</form>
+		<script>
+			( function () {
+				function dtpFundMode() {
+					var api = document.querySelector( 'input[name="dtp_fund_settings[mode]"][value="api"]' ).checked;
+					document.querySelector( 'input[name="dtp_fund_settings[api_url]"]' ).closest( 'tr' ).style.display = api ? '' : 'none';
+				}
+				document.querySelectorAll( 'input[name="dtp_fund_settings[mode]"]' ).forEach( function ( r ) {
+					r.addEventListener( 'change', dtpFundMode );
+				} );
+				dtpFundMode();
+			}() );
+		</script>
 	</div>
 	<?php
 }
