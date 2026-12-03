@@ -4,7 +4,7 @@
  * Фильтры («Все темы», «Сначала новые», календарь, поиск) — рабочие:
  * GET-параметры обрабатываются в functions.php (pre_get_posts).
  *
- * @package dtpstat-child
+ * @package dtpstat
  */
 get_header();
 
@@ -122,7 +122,7 @@ if ( 'old' === $order ) {
 			<div class="dtp-calwrap<?php echo ( $cal_selected || $month ) ? ' has-value' : ''; ?>">
 				<input type="hidden" name="date" value="<?php echo esc_attr( $cal_selected ); ?>">
 				<button class="dtp-icbtn" type="button" data-cal aria-label="Фильтр по дате" aria-expanded="false">
-					<?php echo file_get_contents( get_stylesheet_directory() . '/assets/img/calendar.svg' ); // phpcs:ignore ?>
+					<?php dtpstat_svg( 'calendar.svg' ); ?>
 				</button>
 				<div class="dtp-cal" hidden
 					data-days="<?php echo esc_attr( wp_json_encode( $days_map ) ); ?>"
@@ -135,7 +135,7 @@ if ( 'old' === $order ) {
 			      // разворачивается широкое поле; лупа одна — она же кнопка
 			      // закрытия поиска (см. is-searching в main.css) ?>
 			<button class="dtp-icbtn" type="button" data-toggle="dtp-search" aria-label="Поиск по записям" aria-expanded="<?php echo get_search_query() ? 'true' : 'false'; ?>">
-				<?php echo file_get_contents( get_stylesheet_directory() . '/assets/img/search.svg' ); // phpcs:ignore ?>
+				<?php dtpstat_svg( 'search.svg' ); ?>
 			</button>
 			<span class="dtp-searchpop" id="dtp-search"<?php echo get_search_query() ? '' : ' hidden'; ?>>
 				<span class="dtp-search dtp-search--blog">
@@ -158,24 +158,7 @@ if ( 'old' === $order ) {
 			<?php
 			while ( have_posts() ) :
 				the_post();
-				$cats = dtpstat_post_categories();
-				?>
-				<a class="dtp-card" href="<?php the_permalink(); ?>">
-					<div class="dtp-card__img">
-						<?php if ( has_post_thumbnail() ) : ?>
-							<?php the_post_thumbnail( 'dtp-card' ); ?>
-						<?php endif; ?>
-						<?php if ( $cats ) : ?>
-							<div class="dtp-card__chips">
-								<?php foreach ( array_slice( $cats, 0, 3 ) as $cat ) : ?>
-									<span class="dtp-chip"><?php echo esc_html( $cat->name ); ?></span>
-								<?php endforeach; ?>
-							</div>
-						<?php endif; ?>
-					</div>
-					<h2 class="dtp-card__title"><?php the_title(); ?></h2>
-				</a>
-				<?php
+				dtpstat_card();
 			endwhile;
 			?>
 		</div>

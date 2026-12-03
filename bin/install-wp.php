@@ -121,9 +121,6 @@ if ($mode === 'preflight' || $mode === 'prepare') {
     require_once ABSPATH . 'wp-admin/includes/plugin.php';
     $installed = get_plugins();
     $importer = 'wordpress-importer/wordpress-importer.php';
-    $neve = '';
-    foreach ($d['themes'] as $theme) { if (($theme['name'] ?? '') === 'neve') { $neve = $theme['version']; } }
-    if (!$neve || !preg_match('/^[0-9][0-9A-Za-z.+_-]*$/D', $neve)) { dtp_fail('Нет корректной версии neve'); }
     $plugins = array();
     foreach ($d['plugins'] as $plugin) {
         if (!preg_match('/^[a-z0-9][a-z0-9-]*$/D', $plugin['name'] ?? '') || !preg_match('/^[0-9][0-9A-Za-z.+_-]*$/D', $plugin['version'] ?? '')) { dtp_fail('Некорректное имя/версия плагина'); }
@@ -139,7 +136,7 @@ if ($mode === 'preflight' || $mode === 'prepare') {
             'home'=>get_option('home'), 'siteurl'=>get_option('siteurl'),
             'content'=>WP_CONTENT_DIR, 'themes'=>get_theme_root(), 'uploads'=>$upload['basedir'],
             'plugins_dir'=>WP_PLUGIN_DIR, 'admin_id'=>(int)$admins[0]->ID,
-            'stock'=>$stock, 'neve_version'=>$neve, 'plugins'=>$plugins,
+            'stock'=>$stock, 'plugins'=>$plugins,
             'importer_installed'=>isset($installed[$importer]), 'importer_active'=>is_plugin_active($importer)
         ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
     }
@@ -255,7 +252,11 @@ if ($mode === 'verify') {
             if ((int)$item->object_id !== dtp_page($menu['items'][$i]['page']) || $item->title !== $menu['items'][$i]['title']) { dtp_fail('Состав/порядок меню: ' . $location); }
         }
     }
-    if (get_stylesheet() !== 'dtpstat-child') { dtp_fail('Не активирована dtpstat-child'); }
+    if (get_stylesheet() !== 'dtpstat' || get_template() !== 'dtpstat') { dtp_fail('Не активирована самостоятельная тема dtpstat'); }
+    require_once ABSPATH . 'wp-admin/includes/plugin.php';
+    if (!is_plugin_active('dtpstat-fund/dtpstat-fund.php') || !function_exists('dtpstat_fund_get')) { dtp_fail('Не активирован плагин dtpstat-fund'); }
+    $fund = dtpstat_fund_get();
+    if (!isset($fund['raised'], $fund['goal'], $fund['days'])) { dtp_fail('Плагин dtpstat-fund не отдаёт данные сбора'); }
     if (rtrim($d['source_url'], '/') !== $url) {
         $pattern = '%' . $wpdb->esc_like(rtrim($d['source_url'], '/')) . '%';
         $remaining = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_content LIKE %s OR guid LIKE %s", $pattern, $pattern));

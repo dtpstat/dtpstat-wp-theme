@@ -116,14 +116,9 @@
   ],
   "themes": [
     {
-      "name": "dtpstat-child",
-      "version": "0.1.0",
+      "name": "dtpstat",
+      "version": "1.0.0",
       "status": "active"
-    },
-    {
-      "name": "neve",
-      "version": "4.2.3",
-      "status": "parent"
     },
     {
       "name": "twentytwentyfour",

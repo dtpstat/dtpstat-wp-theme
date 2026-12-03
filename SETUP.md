@@ -4,7 +4,7 @@
 
 | Компонент | Репозиторий | Назначение |
 |---|---|---|
-| WordPress + `dtpstat-child` | [dtpstat-wp-theme](https://github.com/dtpstat/dtpstat-wp-theme) | Страницы, публикации, медиа, оформление и iframe |
+| WordPress + тема `dtpstat` и плагин `dtpstat-fund` | [dtpstat-wp-theme](https://github.com/dtpstat/dtpstat-wp-theme) | Страницы, публикации, медиа, оформление и iframe |
 | Статический фронтенд | [website-frontend-mask](https://github.com/dtpstat/website-frontend-mask) | Карта и страницы отдельных ДТП (TypeScript → `dist/`) |
 | Backend API | [dtpstat-map](https://github.com/dtpstat/dtpstat-map) | Данные для карты (разворачивается самостоятельно) |
 
@@ -105,7 +105,7 @@ bash bin/deploy.sh --wp-path /var/www/wp
 См. [DEPLOY.md](DEPLOY.md) для безопасности, схемы версий и работы с
 символической ссылкой. Деплой создаёт отдельный релиз темы в
 `wp-content/dtpstat-releases/` и только затем переключает ссылку
-`wp-content/themes/dtpstat-child`. Это устраняет прежнюю ситуацию,
+`wp-content/themes/dtpstat`. Это устраняет прежнюю ситуацию,
 когда `git pull` непосредственно изменял работающий PHP-код.
 
 Если исходники запущены из отдельного Git worktree, укажите
@@ -133,7 +133,7 @@ FRONT_URL=https://fe.dtp-stat.ru
 
 # WordPress, страница и asset темы:
 curl -I "$WP_URL/"
-curl -I "$WP_URL/wp-content/themes/dtpstat-child/assets/fonts/Roboto-Regular.woff2"
+curl -I "$WP_URL/wp-content/themes/dtpstat/assets/fonts/Roboto-Regular.woff2"
 
 # Фронтенд:
 curl -I "$FRONT_URL/"

@@ -256,9 +256,11 @@ def install(args, command, wp_path):
     settings = ROOT / 'content/settings.json'
     attachments = ROOT / 'content/attachments.json'
     uploads = ROOT / 'content/uploads'
-    theme = ROOT / 'theme/dtpstat-child'
+    theme = ROOT / 'theme/dtpstat'
+    fund_plugin = ROOT / 'plugins/dtpstat-fund'
     stage('1. Пакет и зависимости')
-    for file in (helper, settings, attachments, ROOT / 'content/export.xml', theme / 'style.css'):
+    for file in (helper, settings, attachments, ROOT / 'content/export.xml', theme / 'style.css',
+                 fund_plugin / 'dtpstat-fund.php'):
         require_file(file)
     if not uploads.is_dir():
         raise RuntimeError('Нет content/uploads')
@@ -319,7 +321,7 @@ def install(args, command, wp_path):
         raise RuntimeError('Некорректный --url; нужен адрес http(s) без credentials, query и fragment')
     url = url.rstrip('/')
     log(f'Цель: {wp_path}; URL: {url}; владелец текущего процесса: uid={os.geteuid()}')
-    log('Neve: ' + info['neve_version'])
+    log('Тема: dtpstat (самостоятельная, без Neve); плагин: dtpstat-fund')
     for plugin in info['plugins']:
         log(f'Плагин: {plugin["name"]} {plugin["version"]}')
     for row in info['stock']:
@@ -342,14 +344,15 @@ def install(args, command, wp_path):
     content = Path(info['content']).resolve()
     if within(args.backup_dir, content) or within(args.log_dir, content):
         raise RuntimeError('Резервные копии и журналы не должны лежать внутри wp-content')
-    theme_destination = Path(info['themes']) / 'dtpstat-child'
+    theme_destination = Path(info['themes']) / 'dtpstat'
+    plugin_destination = Path(info['plugins_dir']) / 'dtpstat-fund'
     config_output = content / 'dtpstat-config.php'
     config_command = [sys.executable, str(ROOT / 'bin/generate-config.py'),
                       '--env-file', str(args.env_file), '--output', str(config_output)]
     # Выявляем ошибки .env ДО резервной копии и любых изменений сайта.
     run(config_command + ['--check'], args.timeout)
     needed, theme_link = inspect_content(content, theme, theme_destination)
-    for directory in (theme, uploads):
+    for directory in (theme, fund_plugin, uploads):
         if any(path.is_symlink() for path in directory.rglob('*')):
             raise RuntimeError(f'В источнике есть symlink: {directory}')
     backup_parent = args.backup_dir
@@ -383,9 +386,12 @@ def install(args, command, wp_path):
     wp('eval-file', str(helper), 'prepare', str(settings), str(attachments), content_policy)
     wp('language', 'core', 'install', 'ru_RU', '--activate')
     stage('4. Тема и плагины с версиями из settings.json')
-    wp('theme', 'install', 'neve', '--version=' + info['neve_version'], '--force')
+    # Самостоятельная тема: Neve не нужна. Плагин сбора — до активации темы,
+    # чтобы шапка/подвал сразу получили данные сбора.
+    sync_theme(fund_plugin, plugin_destination, args.import_timeout)
+    wp('plugin', 'activate', 'dtpstat-fund')
     sync_theme(theme, theme_destination, args.import_timeout)
-    wp('theme', 'activate', 'dtpstat-child')
+    wp('theme', 'activate', 'dtpstat')
     for plugin in info['plugins']:
         wp('plugin', 'install', plugin['name'], '--version=' + plugin['version'], '--force', '--activate')
     # Существующий импортёр сохраняем; временный удаляем только после полного успеха.

@@ -8,6 +8,16 @@
 При новой установке используйте [INSTALLER.md](INSTALLER.md):
 `bin/install.sh` уже сам генерирует PHP-константы.
 
+> **Однократный переход с `dtpstat-child` (Neve) на самостоятельную тему `dtpstat`.**
+> Тема сменила каталог (`themes/dtpstat`), поэтому `deploy.sh` создаёт новую ссылку,
+> но тему не активирует. Порядок: резервная копия → `bash bin/deploy.sh --wp-path … --check`
+> → `bash bin/deploy.sh --wp-path …` → установить и активировать плагин
+> `plugins/dtpstat-fund` (ZIP из `python3 bin/build-zips.py` или
+> `cp -r plugins/dtpstat-fund wp-content/plugins/ && wp plugin activate dtpstat-fund`)
+> → `wp theme activate dtpstat`. Меню и «Дополнительные стили» тема перенесёт сама,
+> цифры сбора сохранятся. Подробно — [THEME.md](THEME.md#переход-с-dtpstat-child-на-работающем-сайте).
+> Старая ссылка `themes/dtpstat-child` и её релизы остаются для отката.
+
 ## Структура
 
 - `<repo>/.env` — настройки проекта; Git игнорирует этот файл.
@@ -15,9 +25,9 @@
 - `bin/generate-config.py` — **внутренний** генератор PHP-констант; запускается
   автоматически из `deploy.py` и `install.py`.
 - `WP_CONTENT_DIR/dtpstat-config.php` — результат генерации.
-- `WP_CONTENT_DIR/dtpstat-releases/dtpstat-child-<hash>/` — отдельные неизменяемые
+- `WP_CONTENT_DIR/dtpstat-releases/dtpstat-<hash>/` — отдельные неизменяемые
   версии темы.
-- `WP_CONTENT_DIR/themes/dtpstat-child` — символическая ссылка на выбранный
+- `WP_CONTENT_DIR/themes/dtpstat` — символическая ссылка на выбранный
   релиз.
 
 После перехода на релизы `git fetch`, `git pull` и изменение исходников
@@ -71,7 +81,7 @@ bash bin/deploy.sh \
 
 1. Копирует исходники темы в отдельный релиз; активная тема пока не затронута.
 2. Формирует `dtpstat-config.php` из `.env` атомарной заменой.
-3. Атомарно переключает ссылку `themes/dtpstat-child` на новую версию
+3. Атомарно переключает ссылку `themes/dtpstat` на новую версию
    (когда прежняя тема уже подключена символической ссылкой).
 4. Выводит путь прежней версии для возможного ручного отката.
 
@@ -128,7 +138,7 @@ python3 -m unittest discover -s tests -v
 - PHP-файл `/var/www/wp/wp-content/dtpstat-config.php` был создан
   самим `deploy`. WordPress успешно прочитал обе константы.
 - Активная тема переключена с изменяемой Git-ссылки на релиз
-  `wp-content/dtpstat-releases/dtpstat-child-3f550d1759f3b9f5ada0`.
+  `wp-content/dtpstat-releases/dtpstat-3f550d1759f3b9f5ada0`.
 - Проверены 53 теста, `deploy --check`, WP-CLI и ответы HTTP 200
   главной и `/dtp/1/`. **Это не заменяет визуальную проверку карты,
   браузерного JS, футера и ошибок PHP.**
@@ -164,7 +174,7 @@ printf("EMAIL=%s\n", dtp_config("DTP_CONTACT_EMAIL"));
 printf("THEME=%s\n", get_stylesheet());
 '
 
-readlink -f /var/www/wp/wp-content/themes/dtpstat-child
+readlink -f /var/www/wp/wp-content/themes/dtpstat
 curl -fsS -o /dev/null -w 'Homepage: HTTP %{http_code}\n' https://wp.dtp-stat.ru/
 curl -fsS -o /dev/null -w 'DTP page: HTTP %{http_code}\n' https://wp.dtp-stat.ru/dtp/1/
 ```
@@ -185,14 +195,14 @@ curl -fsSL https://wp.dtp-stat.ru/ | grep -oE '<iframe[^>]*>' | head -n 3
 
 До каждого нового деплоя запишите:
 
-- текущую цель `readlink -f /var/www/wp/wp-content/themes/dtpstat-child`;
+- текущую цель `readlink -f /var/www/wp/wp-content/themes/dtpstat`;
 - копию `wp-content/dtpstat-config.php` с защищёнными правами;
 - путь проверенной резервной копии файлов темы и, при установке,
   резервной копии WordPress/БД.
 
 При ошибке **не запускайте повторный `install`** и не удаляйте файлы.
 Чтобы вернуться к предыдущей версии, необходимо атомарно переключить
-`wp-content/themes/dtpstat-child` на сохранённый прежний релиз/каталог
+`wp-content/themes/dtpstat` на сохранённый прежний релиз/каталог
 и при изменении настроек восстановить соответствующую сохранённую версию
 `dtpstat-config.php`. Это операция над работающей темой; выполняйте её
 только после проверки обоих путей и резервной копии. Не используйте
@@ -209,7 +219,7 @@ worktree `$HOME/dtpstat-release-7ef0c5f`: скопированная тема у
 ```bash
 git -C /var/www/dtpstat-wp-theme worktree list
 git -C "$HOME/dtpstat-release-7ef0c5f" status --short
-readlink -f /var/www/wp/wp-content/themes/dtpstat-child
+readlink -f /var/www/wp/wp-content/themes/dtpstat
 ```
 
 **ВНИМАНИЕ: удаление worktree необратимо для его незакоммиченных файлов.**
@@ -218,8 +228,8 @@ readlink -f /var/www/wp/wp-content/themes/dtpstat-child
 ```bash
 # Действует только на вспомогательный checkout, не на активный релиз.
 test -z "$(git -C "$HOME/dtpstat-release-7ef0c5f" status --porcelain)"
-test "$(readlink -f /var/www/wp/wp-content/themes/dtpstat-child)" != \
-  "$(readlink -f "$HOME/dtpstat-release-7ef0c5f/theme/dtpstat-child")"
+test "$(readlink -f /var/www/wp/wp-content/themes/dtpstat)" != \
+  "$(readlink -f "$HOME/dtpstat-release-7ef0c5f/theme/dtpstat")"
 git -C /var/www/dtpstat-wp-theme worktree remove "$HOME/dtpstat-release-7ef0c5f"
 ```
 
@@ -227,7 +237,7 @@ git -C /var/www/dtpstat-wp-theme worktree remove "$HOME/dtpstat-release-7ef0c5f"
 устаревшие служебные записи.
 
 **Не удаляйте** подтверждённую резервную копию перед миграцией,
-активный `dtpstat-releases/dtpstat-child-*`,
+активный `dtpstat-releases/dtpstat-*`,
 прежние релизы, необходимые для отката, или проектный `.env`.
 Удаление старых релизов должно быть отдельной процедурой после
 проверки точек отката.

@@ -23,9 +23,9 @@ class InstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             content = base / 'wp-content'
-            destination = content / 'themes/dtpstat-child'
+            destination = content / 'themes/dtpstat'
             destination.parent.mkdir(parents=True)
-            theme = base / 'project/theme/dtpstat-child'
+            theme = base / 'project/theme/dtpstat'
             theme.mkdir(parents=True)
             (theme / 'style.css').write_bytes(b'12345')
             destination.symlink_to(theme)
@@ -53,7 +53,7 @@ class InstallerTests(unittest.TestCase):
             content.mkdir()
             (content / 'unrelated').symlink_to(base / 'elsewhere')
             with self.assertRaisesRegex(RuntimeError, 'Неизвестная'):
-                m.inspect_content(content, base / 'theme', content / 'themes/dtpstat-child')
+                m.inspect_content(content, base / 'theme', content / 'themes/dtpstat')
 
     def php_replace(self, mode):
         result = subprocess.run(['php', str(BASE / 'tests/replace_fixture.php'), mode,
@@ -166,12 +166,13 @@ class InstallerTests(unittest.TestCase):
             base = Path(directory)
             package = base / 'package'
             wp = base / 'wp'
-            for path in ('bin', 'content/uploads', 'theme/dtpstat-child'):
+            for path in ('bin', 'content/uploads', 'theme/dtpstat', 'plugins/dtpstat-fund'):
                 (package / path).mkdir(parents=True)
             for path in ('wp-content/themes', 'wp-content/uploads', 'wp-content/plugins'):
                 (wp / path).mkdir(parents=True)
             (package / 'bin/install-wp.php').write_text('<?php')
-            (package / 'theme/dtpstat-child/style.css').write_text('Template: neve')
+            (package / 'theme/dtpstat/style.css').write_text('Theme Name: dtpstat')
+            (package / 'plugins/dtpstat-fund/dtpstat-fund.php').write_text('<?php')
             (package / 'content/settings.json').write_text(json.dumps({'source_url':'https://old.invalid'}))
             (package / 'content/attachments.json').write_text('[]')
             (package / 'content/export.xml').write_text('<rss><channel/></rss>')
@@ -183,7 +184,7 @@ class InstallerTests(unittest.TestCase):
             info = dict(home='https://new.invalid',siteurl='https://new.invalid',
                         content=str(wp / 'wp-content'), themes=str(wp / 'wp-content/themes'),
                         uploads=str(wp / 'wp-content/uploads'), plugins_dir=str(wp / 'wp-content/plugins'),
-                        stock=[],neve_version='1.0',plugins=[])
+                        stock=[],plugins=[])
             calls = []
             def fake_run(argv, limit, capture=False):
                 calls.append(argv)
@@ -226,18 +227,21 @@ class InstallerTests(unittest.TestCase):
 
 
     def test_theme_php_syntax(self):
-        for relative in ('theme/dtpstat-child/functions.php', 'theme/dtpstat-child/front-page.php',
-                         'theme/dtpstat-child/footer.php', 'tests/theme_env_fixture.php',
-                         'tests/theme_styles_fixture.php'):
-            with self.subTest(path=relative):
-                subprocess.run(['php', '-l', str(BASE / relative)], check=True, capture_output=True)
+        files = sorted((BASE / 'theme/dtpstat').rglob('*.php')) + sorted((BASE / 'plugins').rglob('*.php'))
+        files += [BASE / 'tests/theme_env_fixture.php', BASE / 'tests/theme_assets_fixture.php',
+                  BASE / 'tests/plugin_fund_fixture.php', BASE / 'tests/wp_stubs.php']
+        self.assertGreater(len(files), 20)
+        for path in files:
+            with self.subTest(path=str(path.relative_to(BASE))):
+                subprocess.run(['php', '-l', str(path)], check=True, capture_output=True)
 
-    def test_theme_removes_neve_main_css_without_removing_child_styles(self):
+    def test_theme_is_standalone_without_neve(self):
         result = subprocess.run(
-            ['php', str(BASE / 'tests/theme_styles_fixture.php')],
-            check=True, capture_output=True, text=True,
+            ['php', str(BASE / 'tests/theme_assets_fixture.php')],
+            capture_output=True, text=True,
         )
-        self.assertIn('parent Neve CSS dequeue tests passed', result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertIn('theme standalone tests passed', result.stdout)
 
     def test_theme_external_urls_from_generated_php(self):
         with tempfile.TemporaryDirectory() as td:

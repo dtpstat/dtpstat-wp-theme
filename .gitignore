@@ -12,3 +12,4 @@ __pycache__/
 
 # Docker Compose maps this generated file read-only into WordPress.
 /config/dtpstat-config.php
+dist/

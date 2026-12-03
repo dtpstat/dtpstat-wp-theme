@@ -23,19 +23,19 @@ class DeployTests(unittest.TestCase):
         self.wp = base / 'wordpress'
         self.content = self.wp / 'wp-content'
         self.themes = self.content / 'themes'
-        self.theme = self.repo / 'theme/dtpstat-child'
+        self.theme = self.repo / 'theme/dtpstat'
         self.theme.mkdir(parents=True)
         self.themes.mkdir(parents=True)
         (self.wp / 'wp-load.php').write_text('<?php', encoding='utf-8')
         (self.theme / 'functions.php').write_text('<?php // v1\n', encoding='utf-8')
-        (self.theme / 'style.css').write_text('/*\nTheme Name: dtpstat-child\n*/\n', encoding='utf-8')
+        (self.theme / 'style.css').write_text('/*\nTheme Name: dtpstat\n*/\n', encoding='utf-8')
         self.env = self.repo / '.env'
         self.env.write_text(
             'DTP_MAP_URL=https://map.example.org\n'
             'DTP_FRONTEND_URL=https://details.example.org\n',
             encoding='utf-8',
         )
-        self.dest = self.themes / 'dtpstat-child'
+        self.dest = self.themes / 'dtpstat'
         self.dest.symlink_to(self.theme)
         self.args = argparse.Namespace(
             wp_path=self.wp, content_dir=None, env_file=self.env, check=False,

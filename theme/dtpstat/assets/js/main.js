@@ -1,4 +1,4 @@
-// Общий скрипт темы: бургер-меню. Грузится на ВСЕХ страницах — на главной
+// Общий скрипт темы «Карта ДТП»: бургер-меню. Грузится на ВСЕХ страницах — на главной
 // футера нет (front-page.php не зовёт get_footer()), а скрипт раньше жил
 // в footer.php, поэтому на главной меню не открывалось.
 // Без стрелочных функций — старые WebView падают с SyntaxError.
@@ -9,22 +9,27 @@
 	// WP-страницы, а айфрейм карты грузит pages.dev без параметров —
 	// пересылаем их ему в src. Меняем src только при наличии параметров,
 	// обычные визиты айфрейм не перезагружают
-	var mapFrame = document.querySelector('.dtp-map iframe');
-	if (mapFrame && window.URLSearchParams) {
+	// Пересылку можно выключить в «Настроить → Карта на главной» (window.dtpstatMap).
+	// Параметры, заданные в адресе карты в настройках, сохраняются.
+	var mapCfg = window.dtpstatMap || { forwardParams: true };
+	var mapFrame = document.querySelector('.home .dtp-map iframe');
+	if (mapFrame && mapCfg.forwardParams && window.URLSearchParams) {
 		var incoming = new URLSearchParams(location.search);
-		var forward = new URLSearchParams();
+		var parts = mapFrame.src.split('?');
+		var forward = new URLSearchParams(parts[1] || '');
+		var changed = false;
 		['popup', 'center', 'zoom', 'region', 'lang'].forEach(function (name) {
-			if (incoming.has(name)) forward.set(name, incoming.get(name));
+			if (incoming.has(name)) { forward.set(name, incoming.get(name)); changed = true; }
 		});
-		var forwardQuery = forward.toString();
-		if (forwardQuery) mapFrame.src = mapFrame.src.split('?')[0] + '?' + forwardQuery;
+		if (changed) mapFrame.src = parts[0] + '?' + forward.toString();
 	}
 
 	var burger = document.querySelector('.dtp-burger');
 	var nav = document.querySelector('.dtp-nav');
 	if (!burger || !nav) return;
 	burger.addEventListener('click', function () {
-		nav.classList.toggle('is-open');
+		var open = nav.classList.toggle('is-open');
+		burger.setAttribute('aria-expanded', open ? 'true' : 'false');
 	});
 
 	// Мост «попап карты → адресная строка»: айфрейм карты шлёт

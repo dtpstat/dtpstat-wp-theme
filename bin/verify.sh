@@ -84,7 +84,7 @@ check "GET /opendata/"        "$(http_code "$URL/opendata/")" "200"
 check "GET /donate/" "$(http_code "$URL/donate/")" "200"
 check "GET /project/"         "$(http_code "$URL/project/")" "200"
 check "GET /join-team/"       "$(http_code "$URL/join-team/")" "200"
-check "шрифт Roboto"          "$(http_code "$URL/wp-content/themes/dtpstat-child/assets/fonts/Roboto-Regular.woff2")" "200"
+check "шрифт Roboto"          "$(http_code "$URL/wp-content/themes/dtpstat/assets/fonts/Roboto-Regular.woff2")" "200"
 check "медиа из uploads"      "$(http_code "$URL/wp-content/uploads/$ICON_FILE")" "200"
 
 echo ">> маркеры вёрстки"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy a WordPress child-theme release and compiled config on the WP host.
+"""Deploy a WordPress theme release and compiled config on the WP host.
 
 This is a theme-only deployment: no content import, DB mutation or service restart.
 """
@@ -17,7 +17,7 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
-THEME_NAME = 'dtpstat-child'
+THEME_NAME = 'dtpstat'
 CONFIG_NAME = 'dtpstat-config.php'
 
 spec = importlib.util.spec_from_file_location('dtpstat_config_generator', ROOT / 'bin/generate-config.py')
@@ -110,7 +110,7 @@ def deploy(args):
         if result.returncode:
             raise RuntimeError(f'Ошибка PHP-синтаксиса в {file}: {result.stderr or result.stdout}')
 
-    release = release_base / ('dtpstat-child-' + theme_hash)
+    release = release_base / (THEME_NAME + '-' + theme_hash)
     if release.exists():
         if release.is_symlink() or not release.is_dir():
             raise ValueError(f'Некорректная существующая версия темы: {release}')

@@ -1,5 +1,5 @@
 /* ============================================================
-   dtpstat-child — вёрстка по макету dtpstat-design.fig
+   Тема «Карта ДТП» (dtpstat) — вёрстка по макету dtpstat-design.fig
    Токены сняты с design/document.agent.json
    ============================================================ */
 
@@ -31,13 +31,31 @@ body {
 
 a { color: inherit; text-decoration: none; }
 a:hover { color: var(--navy); }
-/* родительский Neve (style-main-new.min.css) на :hover красит ЛЮБУЮ кнопку
-   в белый (--primarybtnhovercolor) и в синий (--primarybtnhoverbg) — в теме
-   кнопки при наведении не перекрашиваются: пункты меню, шевроны календаря,
-   иконки и бургер остаются как были. У кого ховер свой (.dtp-btn, плитки
-   календаря, пункты дропдаунов) — правила специфичнее и перекроют это */
+/* кнопки при наведении не перекрашиваются (пункты меню, шевроны календаря,
+   иконки, бургер); раньше это гасило ховер родительской Neve, теперь
+   защищает от стилей кнопок из плагинов. У кого ховер свой (.dtp-btn,
+   плитки календаря, пункты дропдаунов) — правила специфичнее */
 button:hover { color: inherit; background-color: inherit; }
 img { max-width: 100%; height: auto; display: block; }
+
+/* скрытый текст для экранных дикторов и ссылка «к содержимому» */
+.screen-reader-text {
+	border: 0; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%);
+	height: 1px; width: 1px; margin: -1px; padding: 0; overflow: hidden;
+	position: absolute !important; word-wrap: normal !important;
+}
+.skip-link:focus {
+	clip: auto; clip-path: none; height: auto; width: auto; margin: 0;
+	left: 8px; top: 8px; z-index: 100000; padding: 12px 16px;
+	background: #fff; color: var(--navy); box-shadow: var(--shadow-header);
+}
+
+/* стандартные классы WordPress (раньше их давала Neve) */
+.alignleft { float: left; margin: 0 24px 16px 0; }
+.alignright { float: right; margin: 0 0 16px 24px; }
+.aligncenter { margin-left: auto; margin-right: auto; }
+.wp-caption-text, .wp-element-caption { font-size: 14px; color: var(--navy-soft); }
+.dtp-entry::after { content: ''; display: table; clear: both; }
 
 /* ---------- контейнеры ---------- */
 
@@ -134,6 +152,10 @@ img { max-width: 100%; height: auto; display: block; }
 		linear-gradient(90deg, var(--bar) 0, var(--bar) 0) right top / calc(100% - var(--fund-pct, 31.09%)) 100% no-repeat,
 		linear-gradient(90deg, #ff001a 0%, #ff7f24 26%, #ffb81f 53%, #17aa14 100%) left top / 100% 100% no-repeat;
 }
+
+/* без плагина сбора или с выключенной мини-полосой — кнопка без полоски */
+.no-dtp-fund .dtp-header .dtp-btn::after,
+.no-header-fund .dtp-header .dtp-btn::after { display: none; }
 
 /* бургер */
 .dtp-burger { display: none; }
@@ -318,6 +340,24 @@ img { max-width: 100%; height: auto; display: block; }
 		height: calc(100svh - var(--header-h) - 46px);
 	}
 }
+
+/* страница «во всю ширину» (параметр в редакторе): без колонки 856px,
+   заголовок — в колонке, блоки «широкие/во всю ширину» тянутся до краёв */
+.dtp-page--full { padding-left: 20px; padding-right: 20px; }
+.dtp-page--full .dtp-page__title { max-width: var(--container); margin-left: auto; margin-right: auto; padding: 0 20px; }
+.dtp-page--full.dtp-page--left .dtp-page__title { text-align: left; }
+.dtp-page--full .dtp-entry > .alignfull { margin-left: -20px; margin-right: -20px; max-width: none; width: auto; }
+
+/* блоки «широкие» / «во всю ширину» в обычной колонке 856px */
+.dtp-container .dtp-entry > .alignwide { margin-left: calc((856px - min(1320px, 100vw - 40px)) / 2); margin-right: calc((856px - min(1320px, 100vw - 40px)) / 2); max-width: none; }
+.dtp-container .dtp-entry > .alignfull { margin-left: calc(50% - 50vw); margin-right: calc(50% - 50vw); max-width: 100vw; width: auto; }
+@media (max-width: 896px) {
+	.dtp-container .dtp-entry > .alignwide { margin-left: 0; margin-right: 0; }
+}
+
+/* «во всю ширину» тянется на 100vw — обрезаем, чтобы при вертикальном
+   скроллбаре не появлялась горизонтальная прокрутка (clip не мешает sticky) */
+.dtp-main { overflow-x: clip; }
 
 /* ---------- блог ---------- */
 

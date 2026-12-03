@@ -1,5 +1,5 @@
 # Стенд пакета: чистый WP 6.9.4 + MariaDB 11.4, порт 8086 (8080–8085 заняты другими стендами).
-# Тема dtpstat-child примаунчена из репозитория — правки в theme/ видны сразу.
+# Тема dtpstat и плагин dtpstat-fund примаунчены из репозитория — правки видны сразу.
 # Накатку контента делает bin/install.sh (wp-cli через сервис wpcli).
 services:
   db:
@@ -46,7 +46,8 @@ services:
         define('WP_DEBUG_DISPLAY', false);
     volumes:
       - wp_data:/var/www/html
-      - ./theme/dtpstat-child:/var/www/html/wp-content/themes/dtpstat-child:ro
+      - ./theme/dtpstat:/var/www/html/wp-content/themes/dtpstat:ro
+      - ./plugins/dtpstat-fund:/var/www/html/wp-content/plugins/dtpstat-fund:ro
       - ./config/dtpstat-config.php:/var/www/html/wp-content/dtpstat-config.php:ro
       - ./php-uploads.ini:/usr/local/etc/php/conf.d/zz-dtpstat.ini:ro
 
@@ -73,7 +74,8 @@ services:
       # пакет примаунчен, чтобы wp import видел content/export.xml (/pkg/...)
       - .:/pkg:ro
       # тема должна быть видна и wp-cli (иначе wp theme activate не найдёт style.css)
-      - ./theme/dtpstat-child:/var/www/html/wp-content/themes/dtpstat-child:ro
+      - ./theme/dtpstat:/var/www/html/wp-content/themes/dtpstat:ro
+      - ./plugins/dtpstat-fund:/var/www/html/wp-content/plugins/dtpstat-fund:ro
       - ./config/dtpstat-config.php:/var/www/html/wp-content/dtpstat-config.php:ro
 
 volumes:
