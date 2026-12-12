@@ -89,9 +89,13 @@ function dtpstat_post_categories( $post_id = null ) {
  * Источник цифр — переключатель в админке (dtp_fund_settings['mode']):
  *   manual — значения из админки → .env сервера (DTP_FUND_RAISED/GOAL/DAYS
  *   → dtpstat-config.php) → встроенные значения ниже;
- *   api    — цифры раз в минуту тянутся с внешнего API (dtp_fund_api_data()),
+ *   api    — цифры раз в минуту тянутся с внешнего API (dtp_fund_api_data(),
+ *   сервис краудфандинга, schemaVersion 1, деньги в минорных единицах):
  *   при недоступности API показываются последние удачные данные, а до первого
- *   удачного запроса — ручные значения.
+ *   удачного запроса — ручные значения. Дополнительно массив несёт состояние:
+ *   estimated (это ожидаемый итог месяца после комиссий, ≈), partial
+ *   (не все данные получены), unknown (сумма пока не считается —
+ *   «Данные уточняются», цифры не показываем).
  */
 function dtp_fund() {
 	static $fund = null;
@@ -99,9 +103,12 @@ function dtp_fund() {
 		$o      = get_option( 'dtp_fund_settings' );
 		$o      = is_array( $o ) ? $o : [];
 		$manual = [
-			'raised' => dtp_fund_value( $o['raised'] ?? '', 'DTP_FUND_RAISED', 15546 ),
-			'goal'   => dtp_fund_value( $o['goal'] ?? '', 'DTP_FUND_GOAL', 50000 ),
-			'days'   => dtp_fund_value( $o['days'] ?? '', 'DTP_FUND_DAYS', 6 ),
+			'raised'    => dtp_fund_value( $o['raised'] ?? '', 'DTP_FUND_RAISED', 15546 ),
+			'goal'      => dtp_fund_value( $o['goal'] ?? '', 'DTP_FUND_GOAL', 50000 ),
+			'days'      => dtp_fund_value( $o['days'] ?? '', 'DTP_FUND_DAYS', 6 ),
+			'estimated' => false,
+			'partial'   => false,
+			'unknown'   => false,
 		];
 		$fund = apply_filters( 'dtp_fund', dtp_fund_api_merge( $manual, dtp_fund_api_data( $o ) ) );
 	}
@@ -126,12 +133,20 @@ function dtp_fund_value( $admin, $env_key, $default ) {
  * api_url; ответ кэшируется в транзиенте на 60 секунд, так что каждый
  * запрос страницы дёргает API не чаще раза в минуту.
  *
- * Ожидаемый ответ — JSON вида {"raised":15546,"goal":50000,"days":6}
- * (числа или числовые строки; отсутствующие поля берутся из ручных значений).
- * При ошибке/невалидном ответе используются последние удачные цифры
- * (option dtp_fund_api_last), при неудаче минуту не повторяем запрос.
+ * Контракт (docs/wordpress-monthly-progress.md сервиса краудфандинга):
+ * JSON schemaVersion 1 с полями collectedMinor/targetMinor (копейки,
+ * делить на 100), fullDaysRemaining (0..31), currency, amountUnit=minor,
+ * basis=expected_month_net, quality=estimated, status
+ * complete|partial|unavailable, timezone=Europe/Moscow, month=Y-m и
+ * startsAt/endsAtExclusive. Ответ другого месяца не используется.
  *
- * @return array{raised?:int,goal?:int,days?:int}|null актуальные поля или null.
+ * Возвращаемые значения:
+ *   массив с raised/goal/days (+ estimated/partial) — удачный расчёт,
+ *     он же сохраняется в option dtp_fund_api_last как «последние удачные»;
+ *   ['unknown' => true] — API доступен, но сумма ещё не считается
+ *     (collectedMinor: null или status: unavailable) — «Данные уточняются»;
+ *   null — сеть/схема/чужой месяц: используются последние удачные цифры,
+ *     а до первого удачного ответа — ручные значения.
  */
 function dtp_fund_api_data( array $settings ) {
 	if ( 'api' !== ( $settings['mode'] ?? '' ) || '' === trim( (string) ( $settings['api_url'] ?? '' ) ) ) {
@@ -145,37 +160,111 @@ function dtp_fund_api_data( array $settings ) {
 	set_transient( 'dtp_fund_api', $fund ?? [], 60 );
 	if ( null === $fund ) {
 		$last = get_option( 'dtp_fund_api_last' );
-		return is_array( $last ) ? dtp_fund_api_pick( $last['data'] ?? [] ) : null;
+		return is_array( $last ) ? ( $last['data'] ?? null ) : null;
+	}
+	if ( ! empty( $fund['unknown'] ) ) {
+		return $fund; // сумма не считается — честная метка вместо устаревших цифр
 	}
 	update_option( 'dtp_fund_api_last', [ 'data' => $fund, 'at' => time() ], false );
 	return $fund;
 }
 
-/** Запрос к API сбора: HTTP 200 + валидный JSON → поля, иначе null. */
+/**
+ * Запрос к API сбора: HTTP 200 + валидный JSON → расчёт/метка, иначе null.
+ * wp_safe_remote_get (не обычный) — блокирует приватные адреса; без
+ * редиректов, лимит тела 64 КБ, как в гайде сервиса.
+ */
 function dtp_fund_api_fetch( $url ) {
-	$res = wp_remote_get( $url, [ 'timeout' => 5 ] );
+	$res = wp_safe_remote_get( $url, [
+		'timeout'             => 5,
+		'redirection'         => 0,
+		'sslverify'           => true,
+		'limit_response_size' => 65536,
+		'headers'             => [ 'Accept' => 'application/json' ],
+	] );
 	if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
 		return null;
 	}
-	$body = json_decode( (string) wp_remote_retrieve_body( $res ), true );
-	return dtp_fund_api_pick( is_array( $body ) ? $body : [] );
+	return dtp_fund_api_pick( json_decode( (string) wp_remote_retrieve_body( $res ), true ) );
 }
 
-/** Из ответа API — только целые ≥ 0 по ключам raised/goal/days; пусто → null. */
-function dtp_fund_api_pick( array $data ) {
-	$fund = [];
-	foreach ( [ 'raised', 'goal', 'days' ] as $key ) {
-		$v = $data[ $key ] ?? null;
-		if ( is_numeric( $v ) && (float) $v >= 0 ) {
-			$fund[ $key ] = (int) $v;
-		}
+/**
+ * Проверка ответа по контракту и перевод в цифры темы. Чужая схема или
+ * чужой месяц → null (недоступность); суммы нет → ['unknown' => true].
+ */
+function dtp_fund_api_pick( $data ) {
+	if ( ! is_array( $data )
+		|| 1 !== ( $data['schemaVersion'] ?? null )
+		|| 'minor' !== ( $data['amountUnit'] ?? null )
+		|| 'expected_month_net' !== ( $data['basis'] ?? null )
+		|| 'estimated' !== ( $data['quality'] ?? null )
+		|| 'Europe/Moscow' !== ( $data['timezone'] ?? null )
+		|| ! in_array( $data['status'] ?? '', [ 'complete', 'partial', 'unavailable' ], true )
+		|| ! is_string( $data['currency'] ?? null )
+		|| ! preg_match( '/^[A-Z]{3}$/D', $data['currency'] )
+		|| ! is_int( $data['targetMinor'] ?? null ) || $data['targetMinor'] < 0
+		|| ! is_int( $data['fullDaysRemaining'] ?? null )
+		|| $data['fullDaysRemaining'] < 0 || $data['fullDaysRemaining'] > 31
+		|| ! array_key_exists( 'collectedMinor', $data )
+		|| ( null !== $data['collectedMinor']
+			&& ( ! is_int( $data['collectedMinor'] ) || $data['collectedMinor'] < 0 ) ) ) {
+		return null;
 	}
-	return $fund ?: null;
+	if ( ! dtp_fund_api_month_current( $data ) ) {
+		return null; // чужой месяц — декабрьскую сумму в январе не показываем
+	}
+	if ( null === $data['collectedMinor'] || 'unavailable' === $data['status'] ) {
+		return [ 'unknown' => true ];
+	}
+	return [
+		'raised'    => $data['collectedMinor'] / 100, // копейки → рубли
+		'goal'      => $data['targetMinor'] / 100,
+		'days'      => $data['fullDaysRemaining'],
+		'estimated' => true,
+		'partial'   => 'partial' === $data['status'],
+	];
 }
 
-/** Наложение данных API на ручные значения: заданные поля заменяют, остальные остаются. */
+/** Ответ относится к текущему месяцу по Москве: month + границы периода. */
+function dtp_fund_api_month_current( array $data ) {
+	try {
+		$now   = new DateTimeImmutable( 'now', new DateTimeZone( 'Europe/Moscow' ) );
+		$start = new DateTimeImmutable( (string) ( $data['startsAt'] ?? '' ) );
+		$end   = new DateTimeImmutable( (string) ( $data['endsAtExclusive'] ?? '' ) );
+	} catch ( Exception $e ) {
+		return false;
+	}
+	return ( $data['month'] ?? '' ) === $now->format( 'Y-m' )
+		&& $start->getTimestamp() === $now->modify( 'first day of this month' )->setTime( 0, 0 )->getTimestamp()
+		&& $end->getTimestamp() === $now->modify( 'first day of next month' )->setTime( 0, 0 )->getTimestamp();
+}
+
+/**
+ * Наложение данных API на ручные значения. null (недоступность) — ручные
+ * цифры; unknown — ручные цифры + метка «Данные уточняются»; удачный
+ * расчёт — его цифры и пометки (≈, «не все данные получены»).
+ */
 function dtp_fund_api_merge( array $manual, ?array $api ) {
-	return $api ? array_merge( $manual, $api ) : $manual;
+	if ( is_array( $api ) && empty( $api['unknown'] ) ) {
+		return array_merge( $manual, [ 'estimated' => false, 'partial' => false, 'unknown' => false ], $api );
+	}
+	$unknown = is_array( $api ) && ! empty( $api['unknown'] );
+	return array_merge( $manual, [
+		'estimated' => false,
+		'partial'   => false,
+		'unknown'   => $unknown,
+	] );
+}
+
+/** Строка «Собрано: …» с учётом estimated/partial/unknown из dtp_fund(). */
+function dtp_fund_raised_text( ?array $f = null ) {
+	$f = $f ?? dtp_fund();
+	if ( ! empty( $f['unknown'] ) ) {
+		return 'Данные уточняются';
+	}
+	$prefix = ! empty( $f['estimated'] ) ? 'Ожидается после комиссий: ≈' : 'Собрано: ';
+	$note   = ! empty( $f['partial'] ) ? ' · не все данные получены' : '';
+	return $prefix . dtp_num( $f['raised'] ) . ' ₽ из ' . dtp_num( $f['goal'] ) . ' ₽' . $note;
 }
 
 /** 15546 → «15 546» (в макете пробельные группы тысяч). */
@@ -210,21 +299,21 @@ function dtp_fund_days() {
  */
 function dtp_fund_css() {
 	$f   = dtp_fund();
-	$pct = $f['goal'] > 0 ? $f['raised'] / $f['goal'] : 0;
+	/* Суммы нет («Данные уточняются») — без заполнения; выше цели — 100%. */
+	$pct = empty( $f['unknown'] ) && $f['goal'] > 0 ? min( 1.0, $f['raised'] / $f['goal'] ) : 0;
 	printf(
 		'<style id="dtp-fund-vars">:root{--fund-pct:%s%%;--fund-stretch:%s;}</style>',
 		esc_attr( round( $pct * 100, 2 ) ),
-		esc_attr( $pct > 0 ? round( 1 / $pct, 4 ) : 1 )
+		esc_attr( $pct > 0 ? max( 1.0, round( 1 / $pct, 4 ) ) : 1 )
 	);
 }
 add_action( 'wp_head', 'dtp_fund_css', 1 );
 
 /** Полоса сбора + подпись (шорткод [dtp_fund_bar] в контенте «Поддержать проект»). */
 add_shortcode( 'dtp_fund_bar', function () {
-	$f = dtp_fund();
 	return '<div class="dtp-fund__bar"><i class="dtp-fund__fill"></i></div>'
 		. '<div class="dtp-fund__row">'
-		. '<span class="dtp-fund__raised">Собрано: ' . esc_html( dtp_num( $f['raised'] ) ) . ' ₽ из ' . esc_html( dtp_num( $f['goal'] ) ) . ' ₽</span>'
+		. '<span class="dtp-fund__raised">' . esc_html( dtp_fund_raised_text() ) . '</span>'
 		. '<span class="dtp-fund__days">' . esc_html( dtp_fund_days() ) . '</span>'
 		. '</div>';
 } );
@@ -291,11 +380,12 @@ add_action( 'admin_init', function () {
 		$u = is_array( $o ) ? ( $o['api_url'] ?? '' ) : '';
 		?>
 		<input type="url" class="regular-text code" name="dtp_fund_settings[api_url]"
-			value="<?php echo esc_attr( $u ); ?>" placeholder="https://example.org/fund.json" />
-		<p class="description">Ответ — JSON вида
-			<code>{"raised":15546,"goal":50000,"days":6}</code>; отсутствующие поля
-			берутся из ручных значений. Опрашивается не чаще раза в минуту
-			(кэш 60 с), при недоступности показываются последние удачные цифры.</p>
+			value="<?php echo esc_attr( $u ); ?>"
+			placeholder="https://crowdfunding.crash-map.org/public/metrics/monthly-progress" />
+		<p class="description">Адрес <code>…/public/metrics/monthly-progress</code> сервиса
+			краудфандинга (формат — schemaVersion 1, суммы в копейках, доступ без ключа).
+			Опрашивается не чаще раза в минуту (кэш 60 с); при недоступности — последние
+			удачные цифры, если сумма ещё не считается — подпись «Данные уточняются».</p>
 		<?php
 	}, 'dtp-fund', 'dtp_fund_main' );
 } );
@@ -342,14 +432,20 @@ function dtp_fund_settings_page() {
 			ширина полосы считается из них: <?php echo esc_html( dtp_num( $f['raised'] ) ); ?> из
 			<?php echo esc_html( dtp_num( $f['goal'] ) ); ?> ₽ = <?php echo esc_html( round( $f['goal'] > 0 ? 100 * $f['raised'] / $f['goal'] : 0, 2 ) ); ?>%.</p>
 		<?php if ( 'api' === $mode ) : ?>
+			<?php
+			$live = get_transient( 'dtp_fund_api' );
+			$data = is_array( $last ) ? ( $last['data'] ?? null ) : null;
+			$days = is_array( $data ) ? (int) ( $data['days'] ?? $f['days'] ) : (int) $f['days'];
+			?>
 			<p>
-				<?php if ( is_array( $last ) && isset( $last['data'], $last['at'] ) ) : ?>
+				<?php if ( is_array( $live ) && ! empty( $live['unknown'] ) ) : ?>
+					API отвечает, но сумма пока не считается — на сайте подпись
+					«Данные уточняются».
+				<?php elseif ( is_array( $data ) && isset( $data['raised'], $last['at'] ) ) : ?>
 					API, последние удачные данные от
 					<?php echo esc_html( wp_date( 'd.m.Y H:i', (int) $last['at'] ) ); ?>:
-					<?php echo esc_html( dtp_num( $last['data']['raised'] ?? $f['raised'] ) ); ?> из
-					<?php echo esc_html( dtp_num( $last['data']['goal'] ?? $f['goal'] ) ); ?> ₽,
-					<?php echo (int) ( $last['data']['days'] ?? $f['days'] ); ?>
-					<?php echo esc_html( dtp_plural( (int) ( $last['data']['days'] ?? $f['days'] ), 'день', 'дня', 'дней' ) ); ?>.
+					<?php echo esc_html( dtp_fund_raised_text( $data ) ); ?>,
+					<?php echo $days; ?> <?php echo esc_html( dtp_plural( $days, 'день', 'дня', 'дней' ) ); ?>.
 				<?php else : ?>
 					API ещё не ответил удачно — показываются ручные значения.
 				<?php endif; ?>

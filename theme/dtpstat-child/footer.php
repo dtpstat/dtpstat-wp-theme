@@ -15,7 +15,7 @@
 				<?php // цифры и ширина полосы — из одного источника dtp_fund() (functions.php) ?>
 				<div class="dtp-fund__bar"><i class="dtp-fund__fill"></i></div>
 				<div class="dtp-fund__row">
-					<span class="dtp-fund__raised">Собрано: <?php echo esc_html( dtp_num( dtp_fund()['raised'] ) ); ?> ₽ из <?php echo esc_html( dtp_num( dtp_fund()['goal'] ) ); ?> ₽</span>
+					<span class="dtp-fund__raised"><?php echo esc_html( dtp_fund_raised_text() ); ?></span>
 					<span class="dtp-fund__days"><?php echo esc_html( dtp_fund_days() ); ?></span>
 				</div>
 			</div>
